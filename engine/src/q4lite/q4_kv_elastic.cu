@@ -14,6 +14,7 @@ namespace strata::q4lite {
 
 namespace {
 constexpr uint64_t kDriverKeepBytes = 1ull << 30;   // free card memory the KV growth leaves alone (graphs, scratch, driver)
+constexpr int64_t kSlackCells = 64;                  // cells mapped beyond each ensure() (see ensure)
 }
 
 struct KvElastic::Impl {
@@ -77,6 +78,9 @@ uint64_t KvElastic::full_bytes_total() const {
 
 bool KvElastic::ensure(int64_t cells, std::string& err) {
     Impl& I = *p_;
+    // The batched decode (--parallel) writes a few cells past the position it was given: a slot whose next cell is the last one of a
+    // chunk faulted on the next, unmapped chunk (Xid 31 at a chunk-aligned address, reported at logits D2H).  Map that slack too.
+    cells += kSlackCells;
     int64_t total_delta = 0, from_driver = 0;
     for (const auto& q : I.pools) total_delta += std::max<int64_t>(0, q->chunks_for(cells, I.gran) - q->mapped);
     if (total_delta == 0) return true;
